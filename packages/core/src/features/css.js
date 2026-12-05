@@ -176,12 +176,10 @@ const createRenderer = (config, internals, sheet, { shouldForwardStitchesProp })
 		// 2.3. iterate their compound variants, add their compound variant classes
 
 		for (const [composerBaseClass, composerBaseStyle, singularVariants, compoundVariants] of internals.composers) {
-			if (!sheet.rules.styled.cache.has(composerBaseClass)) {
-				sheet.rules.styled.cache.add(composerBaseClass)
+			const applyBaseRule = sheet.insert('styled', composerBaseClass, injectionTarget)
 
-				toCssRules(composerBaseStyle, [`.${composerBaseClass}`], [], config, (cssText) => {
-					injectionTarget.styled.apply(cssText)
-				})
+			if (applyBaseRule) {
+				toCssRules(composerBaseStyle, [`.${composerBaseClass}`], [], config, applyBaseRule)
 			}
 
 			const singularVariantsToAdd = getTargetVariantsToAdd(singularVariants, variantProps, config.media)
@@ -195,18 +193,15 @@ const createRenderer = (config, internals, sheet, { shouldForwardStitchesProp })
 
 					classSet.add(variantClassName)
 
-					const groupCache = (isResponsive ? sheet.rules.resonevar : sheet.rules.onevar ).cache
 					/* 
 					 * make sure that normal variants are injected before responsive ones
 					 * @see {@link https://github.com/stitchesjs/stitches/issues/737|github}
 					 */
-					const targetInjectionGroup = isResponsive ? injectionTarget.resonevar : injectionTarget.onevar
+					const variantGroupName = isResponsive ? 'resonevar' : 'onevar'
+					const applyVariantRule = sheet.insert(variantGroupName, variantClassName, injectionTarget)
 
-					if (!groupCache.has(variantClassName)) {
-						groupCache.add(variantClassName)
-						toCssRules(vStyle, [`.${variantClassName}`], [], config, (cssText) => {
-							targetInjectionGroup.apply(cssText)
-						})
+					if (applyVariantRule) {
+						toCssRules(vStyle, [`.${variantClassName}`], [], config, applyVariantRule)
 					}
 				}
 			}
@@ -219,12 +214,10 @@ const createRenderer = (config, internals, sheet, { shouldForwardStitchesProp })
 
 					classSet.add(variantClassName)
 
-					if (!sheet.rules.allvar.cache.has(variantClassName)) {
-						sheet.rules.allvar.cache.add(variantClassName)
+					const applyCompoundVariantRule = sheet.insert('allvar', variantClassName, injectionTarget)
 
-						toCssRules(vStyle, [`.${variantClassName}`], [], config, (cssText) => {
-							injectionTarget.allvar.apply(cssText)
-						})
+					if (applyCompoundVariantRule) {
+						toCssRules(vStyle, [`.${variantClassName}`], [], config, applyCompoundVariantRule)
 					}
 				}
 			}
@@ -239,12 +232,10 @@ const createRenderer = (config, internals, sheet, { shouldForwardStitchesProp })
 
 			classSet.add(iClass)
 
-			if (!sheet.rules.inline.cache.has(iClass)) {
-				sheet.rules.inline.cache.add(iClass)
+			const applyInlineRule = sheet.insert('inline', iClass, injectionTarget)
 
-				toCssRules(css, [`.${iClass}`], [], config, (cssText) => {
-					injectionTarget.inline.apply(cssText)
-				})
+			if (applyInlineRule) {
+				toCssRules(css, [`.${iClass}`], [], config, applyInlineRule)
 			}
 		}
 
@@ -267,7 +258,7 @@ const createRenderer = (config, internals, sheet, { shouldForwardStitchesProp })
 	}
 
 	const toString = () => {
-		if (!sheet.rules.styled.cache.has(baseClassName)) render()
+		if (!sheet.has('styled', baseClassName)) render()
 
 		return baseClassName
 	}

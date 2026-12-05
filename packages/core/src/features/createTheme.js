@@ -41,13 +41,15 @@ export const createCreateThemeFunction = (
 		}
 
 		const render = () => {
-			if (cssProps.length && !sheet.rules.themed.cache.has(className)) {
-				sheet.rules.themed.cache.add(className)
+			if (cssProps.length) {
+				const applyThemeRule = sheet.insert('themed', className)
 
-				const rootPrelude = style === config.theme ? ':root,' : ''
-				const cssText = `${rootPrelude}.${className}{${cssProps.join(';')}}`
+				if (applyThemeRule) {
+					const rootPrelude = style === config.theme ? ':root,' : ''
+					const cssText = `${rootPrelude}.${className}{${cssProps.join(';')}}`
 
-				sheet.rules.themed.apply(cssText)
+					applyThemeRule(cssText)
+				}
 			}
 
 			return className

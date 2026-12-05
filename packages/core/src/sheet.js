@@ -25,9 +25,78 @@ const isSheetAccessible = (/** @type {CSSStyleSheet} */ sheet) => {
 	}
 }
 
+/**
+ * Reads the payload of a `--sxs` indicator rule.
+ *
+ * The payload is `<group-order> <dedup-key>...` and is serialized back by
+ * `toString`. Reading the declaration value (instead of trimming a fixed
+ * number of characters) keeps hydration compatible with the whitespace
+ * normalization performed by different CSSOM implementations.
+ * @param {string} cssText
+ * @returns {string[]}
+ */
+const readMarkerPayload = (cssText) => {
+	const declaration = /\{[^}]*?--sxs\s*:\s*([^;}]*)/.exec(cssText)
+
+	if (!declaration) return []
+
+	const payload = declaration[1].trim()
+
+	return payload ? payload.split(/\s+/) : []
+}
+
 export const createSheet = (/** @type {DocumentOrShadowRoot} */ root) => {
 	/** @type {SheetGroup} Object hosting the hydrated stylesheet. */
 	let groupSheet
+
+	/**
+	 * The single entry point for registering style rules with the sheet.
+	 *
+	 * The sheet owns both the group routing (the canonical `names` order)
+	 * and the dedup state (`group.cache`). The same cache is claimed from
+	 * the `--sxs` markers during hydration and serialized into them by
+	 * `toString`, so a key already present in the first-paint stylesheet is
+	 * never admitted again.
+	 *
+	 * `target` is the delivery surface for generated `cssText` chunks. It
+	 * defaults to the group's real CSSOM `apply`; while a `styled` component
+	 * wraps a third-party component it is the deferred-injection queue. The
+	 * queue only transports already-admitted chunks and is flushed through
+	 * the raw group `apply`, so dedup never runs a second time at flush and
+	 * the queued batch is always delivered.
+	 *
+	 * @param {GroupName} groupName Name of the group to insert into.
+	 * @param {string} key Unique dedup key (class name or content hash).
+	 * @param {{ [groupName: string]: { apply: (cssText: string) => void } }} [target] Delivery surface (`rules` of the sheet or of the deferrer).
+	 * @returns {((cssText: string) => void) | null} Sink for rule chunks, or `null` when the key is known.
+	 */
+	const insert = (groupName, key, target) => {
+		const group = groupSheet.rules[groupName]
+
+		if (!group || group.cache.has(key)) return null
+
+		group.cache.add(key)
+
+		const deliveryRules = target || groupSheet.rules
+
+		return (cssText) => {
+			const deliveryGroup = deliveryRules[groupName] || group
+
+			deliveryGroup.apply(cssText)
+		}
+	}
+
+	/**
+	 * Checks whether a key has already been admitted to a group.
+	 * @param {GroupName} groupName
+	 * @param {string} key
+	 * @returns {boolean}
+	 */
+	const has = (groupName, key) => {
+		const group = groupSheet.rules[groupName]
+
+		return !!group && group.cache.has(key)
+	}
 
 	const toString = () => {
 		const { cssRules } = groupSheet.sheet
@@ -44,7 +113,9 @@ export const createSheet = (/** @type {DocumentOrShadowRoot} */ root) => {
 
 					for (const name in groupSheet.rules) {
 						if (groupSheet.rules[name].group === cssRule) {
-							return `--sxs{--sxs:${[...groupSheet.rules[name].cache].join(' ')}}${cssText}`
+							const { order, cache } = groupSheet.rules[name]
+
+							return `--sxs{--sxs:${[order, ...cache].join(' ')}}${cssText}`
 						}
 					}
 
@@ -98,19 +169,25 @@ export const createSheet = (/** @type {DocumentOrShadowRoot} */ root) => {
 				// a hydratable style rule will have a selector of `--sxs`, ignore all others
 				if (!cssText.startsWith('--sxs')) continue
 
-				const cache = cssText.slice(14, -3).trim().split(/\s+/)
+				const marker = readMarkerPayload(cssText)
 
 				/** @type {GroupName} Name of the group. */
-				const groupName = names[cache[0]]
+				const groupOrder = Number(marker[0])
+				const groupName = names[groupOrder]
 
 				// a hydratable style rule will have a parsable group, ignore all others
 				if (!groupName) continue
 
 				// create a group sheet if one does not already exist
-				if (!groupSheet) groupSheet = { sheet, reset, rules: {}, toString }
+				if (!groupSheet) groupSheet = { sheet, reset, rules: {}, toString, insert, has }
 
 				// add the group to the group sheet
-				groupSheet.rules[groupName] = { group, index, cache: new Set(cache) }
+				groupSheet.rules[groupName] = {
+					group,
+					index,
+					order: groupOrder,
+					cache: new Set(marker.slice(1)),
+				}
 			}
 
 			// if a hydratable stylesheet is found, stop looking
@@ -152,6 +229,8 @@ export const createSheet = (/** @type {DocumentOrShadowRoot} */ root) => {
 				rules: {},
 				reset,
 				toString,
+				insert,
+				has,
 			}
 		}
 
@@ -168,7 +247,7 @@ export const createSheet = (/** @type {DocumentOrShadowRoot} */ root) => {
 				sheet.insertRule('@media{}', index)
 				sheet.insertRule(`--sxs{--sxs:${i}}`, index)
 				// add the group to the group sheet
-				rules[name] = { group: sheet.cssRules[index + 1], index, cache: new Set([i]) }
+				rules[name] = { group: sheet.cssRules[index + 1], index, order: i, cache: new Set() }
 			}
 			addApplyToGroup(rules[name])
 		}

@@ -18,16 +18,16 @@ export const createKeyframesFunction = (/** @type {Config} */ config, /** @type 
 		const name = `${toTailDashed(config.prefix)}k-${toHash(style)}`
 
 		const render = () => {
-			if (!sheet.rules.global.cache.has(name)) {
-				sheet.rules.global.cache.add(name)
+			const applyKeyframesRule = sheet.insert('global', name)
 
+			if (applyKeyframesRule) {
 				const cssRules = []
 
 				toCssRules(style, [], [], config, (cssText) => cssRules.push(cssText))
 
 				const cssText = `@keyframes ${name}{${cssRules.join('')}}`
 
-				sheet.rules.global.apply(cssText)
+				applyKeyframesRule(cssText)
 			}
 
 			return name

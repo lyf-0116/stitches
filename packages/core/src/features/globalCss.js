@@ -17,11 +17,10 @@ export const createGlobalCssFunction = (
 		for (let style of styles) {
 			style = typeof style === 'object' && style || {}
 
-			let uuid = toHash(style)
+			const uuid = toHash(style)
+			const applyGlobalRule = sheet.insert('global', uuid)
 
-			if (!sheet.rules.global.cache.has(uuid)) {
-				sheet.rules.global.cache.add(uuid)
-
+			if (applyGlobalRule) {
 				// support @import rules
 				if ('@import' in style) {
 					let importIndex = [].indexOf.call(sheet.sheet.cssRules, sheet.rules.themed.group) - 1
@@ -38,9 +37,7 @@ export const createGlobalCssFunction = (
 					delete style['@import']
 				}
 
-				toCssRules(style, [], [], config, (cssText) => {
-					sheet.rules.global.apply(cssText)
-				})
+				toCssRules(style, [], [], config, applyGlobalRule)
 			}
 		}
 
